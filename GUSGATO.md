@@ -14,7 +14,13 @@ Adds an admin dashboard and email (password reset, invites, "conversion ready").
 
 ## Image
 `Dockerfile.gusgato` builds only the Bun binary and copies it over `ghcr.io/c4illin/convertx:<tag>`.
-Tag scheme `convertx-gusgato:<upstream>-g<N>`, also set in `src/gusgato/version.ts`.
+CI (`.github/workflows/gusgato-image.yml`) builds it for arm64 on every push to `gusgato` and publishes
+`ghcr.io/thattomjohnson/convertx-gusgato:<upstream>-g<N>` (from `src/gusgato/version.ts`) plus `sha-<commit>`.
+An existing version tag is never overwritten. Upstream's own workflows only run on `main`, so they stay idle here.
+
+## Deploying
+Portainer Git stack `convertx` on barad-dûr: ref `refs/heads/deploy`, compose path `deploy/compose.yaml`, polling 5m.
+Bump the version, wait for CI to go green, set the same tag in `deploy/compose.yaml`, fast-forward `deploy`.
 
 ## Merging an upstream release
 ```zsh

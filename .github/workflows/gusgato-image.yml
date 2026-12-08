@@ -1,0 +1,66 @@
+# gusgato fork CI: unit tests on every push/PR to gusgato or deploy; on a push to
+# gusgato, build the arm64 overlay image and push it to GHCR with the tag from
+# src/gusgato/version.ts. If that tag already exists the image step is skipped
+# (published tags are never overwritten): bump the version to publish.
+name: gusgato image
+
+on:
+  push:
+    branches: ["gusgato"]
+  pull_request:
+    branches: ["gusgato", "deploy"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: ".bun-version"
+      - run: bun install --frozen-lockfile
+      - name: Unit tests (integration needs the converter image)
+        run: bun test $(ls -d tests/*/ | grep -v integration)
+
+  image:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read fork version
+        id: v
+        run: |
+          v=$(sed -n 's/.*GUSGATO_VERSION = "\(.*\)".*/\1/p' src/gusgato/version.ts)
+          test -n "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Skip if this version is already published
+        id: exists
+        run: |
+          if docker manifest inspect ghcr.io/${{ github.repository_owner }}/convertx-gusgato:${{ steps.v.outputs.version }} >/dev/null 2>&1; then
+            echo "::notice::Tag ${{ steps.v.outputs.version }} already exists; bump src/gusgato/version.ts to publish"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.exists.outputs.skip != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.gusgato
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/convertx-gusgato:${{ steps.v.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/convertx-gusgato:sha-${{ github.sha }}

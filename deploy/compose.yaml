@@ -1,14 +1,11 @@
 # convertx-gusgato on barad-dûr. Portainer Git stack: this repo, ref refs/heads/deploy,
 # compose path deploy/compose.yaml, polling 5m, fine-grained read-only token (Tom enters it).
-# Built locally (pull_policy: build). Every change bumps the image tag so the previous build stays as rollback.
+# Image is built by GitHub Actions (gusgato-image.yml) and pulled from GHCR (public).
+# Deploy = bump the tag here and fast-forward the deploy branch; the previous tag stays as rollback.
 # Secrets (JWT_SECRET, later SMTP_PASSWORD) live in the Portainer env UI, never here.
 services:
   convertx:
-    build:
-      context: ..
-      dockerfile: Dockerfile.gusgato
-    pull_policy: build
-    image: convertx-gusgato:0.20.0-g1
+    image: ghcr.io/thattomjohnson/convertx-gusgato:0.20.0-g1
     container_name: convertx
     restart: unless-stopped
     ports:
