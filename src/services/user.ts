@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { jwt } from "@elysiajs/jwt";
 import { Elysia, t } from "elysia";
 
+import { sessionGate } from "../gusgato/users"; // gusgato fork hook
 import { WEBROOT } from "../helpers/env";
 import { isHtmlPageRequest } from "../helpers/isHtmlPageRequest";
 
@@ -56,6 +57,16 @@ export const userService = new Elysia({ name: "user/service" })
       if (!user) {
         auth.remove();
         return unauthorized();
+      }
+      // gusgato fork hook: disabled accounts lose their session; temp passwords must be changed
+      const gate = sessionGate(user.id, new URL(request.url).pathname);
+      if (gate === "disabled") {
+        auth.remove();
+        return unauthorized();
+      }
+      if (gate === "must_change" && isHtmlPageRequest(request)) {
+        set.headers.location = `${WEBROOT}/account`;
+        return status(302, { success: false, message: "Password change required" });
       }
       return {
         success: true,

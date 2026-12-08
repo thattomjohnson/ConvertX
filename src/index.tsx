@@ -8,7 +8,7 @@ import db from "./db/db";
 import { Jobs } from "./db/types";
 import { AUTO_DELETE_EVERY_N_HOURS, WEBROOT } from "./helpers/env";
 import "./helpers/printVersions";
-import "./gusgato"; // gusgato fork hook
+import { gusgato } from "./gusgato"; // gusgato fork hook
 import { scheduleDelayed, ScheduledTask } from "./helpers/scheduleDelayed";
 import { chooseConverter } from "./pages/chooseConverter";
 import { convert } from "./pages/convert";
@@ -42,6 +42,7 @@ const app = new Elysia({
       prefix: "",
     }),
   )
+  .use(gusgato) // gusgato fork hook
   .use(user)
   .use(root)
   .use(upload)
