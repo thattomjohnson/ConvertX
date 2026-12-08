@@ -28,6 +28,7 @@ Everything else (Admin link, footer source link, temp-password banner) is insert
   password, delete with files, create), Invites (single-use links, 7 days), Jobs & storage (all users, purge),
   Settings (read-only view of the env), Audit log.
 - `/invite/<token>`: accept an invite and choose a password.
+- `/forgot`, `/reset/<token>`: password reset by email.
 - First start: if no admin exists, the oldest account becomes admin.
 
 ## Env added by the fork

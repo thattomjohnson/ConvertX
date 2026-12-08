@@ -34,3 +34,22 @@ export function injectAfterArticleOpen(html: string, fragment: string): string {
 export const mustChangeBanner =
   '<div class="mb-4 rounded-sm border border-accent-500/40 bg-accent-500/10 px-3 py-2" role="status">' +
   "<p>An admin set a temporary password for you. Enter it as the current password and choose a new one to continue.</p></div>";
+
+export function injectBeforeFormEnd(html: string, fragment: string): string {
+  const end = html.indexOf("</form>");
+  if (end < 0) return html;
+  return `${html.slice(0, end)}${fragment}${html.slice(end)}`;
+}
+
+export function forgotLink(webroot: string): string {
+  return `<p class="text-center text-sm"><a class="${linkClass}" href="${webroot}/forgot">Forgot password?</a></p>`;
+}
+
+export function notifyForm(webroot: string, on: boolean): string {
+  return (
+    `<form method="post" action="${webroot}/account/notifications" class="mb-6 flex items-center justify-between gap-4 rounded-sm bg-neutral-800 p-3 text-sm">` +
+    `<span>Email me when a conversion that takes over a minute is ready: <strong>${on ? "on" : "off"}</strong></span>` +
+    `<input type="hidden" name="on" value="${on ? "0" : "1"}" />` +
+    `<button type="submit" class="cursor-pointer rounded-sm bg-neutral-700 px-2 py-1 text-xs hover:bg-neutral-600">${on ? "Turn off" : "Turn on"}</button></form>`
+  );
+}

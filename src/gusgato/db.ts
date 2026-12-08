@@ -33,6 +33,23 @@ const MIGRATIONS: string[] = [
     detail TEXT
   );
   `,
+  // 2: email log, per-user notification preference, conversion-ready bookkeeping
+  `
+  CREATE TABLE IF NOT EXISTS gx_email_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    to_addr TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    error TEXT
+  );
+  ALTER TABLE gx_user_meta ADD COLUMN notify_on_done INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE IF NOT EXISTS gx_job_watch (
+    job_id INTEGER PRIMARY KEY,
+    pending_seen_at TEXT,
+    done_at TEXT
+  );
+  `,
 ];
 
 function migrateGusgato(): void {

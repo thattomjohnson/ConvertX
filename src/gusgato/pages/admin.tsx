@@ -18,6 +18,8 @@ import {
 import { userService } from "../../services/user";
 import { accessGuard } from "../access";
 import { audit, recentAudit } from "../audit";
+import { INVITE_TTL_HOURS, sendInviteEmail, sendResetEmail } from "../emails";
+import { mailConfig, mailEnabled, recentMail, sendMail, sentToday } from "../mail";
 import {
   deleteJob,
   deleteUserEverywhere,
@@ -40,8 +42,6 @@ import {
   setTemporaryPassword,
 } from "../users";
 import { GUSGATO_SOURCE_URL, GUSGATO_VERSION } from "../version";
-
-const INVITE_TTL_HOURS = 7 * 24;
 
 const tabs = [
   ["", "Overview"],
@@ -251,6 +251,16 @@ function UsersPage({
                               Temp password
                             </button>
                           </form>
+                          {mailEnabled() ? (
+                            <form
+                              method="post"
+                              action={`${WEBROOT}/admin/users/${u.id}/reset-email`}
+                            >
+                              <button class={smallBtn} type="submit">
+                                Email reset link
+                              </button>
+                            </form>
+                          ) : null}
                           <form
                             method="post"
                             action={`${WEBROOT}/admin/users/${u.id}/delete`}
@@ -335,6 +345,12 @@ function InvitesPage({
             Email (optional: locks the invite to this address)
             <input type="email" name="email" class="rounded-sm bg-neutral-800 p-2" />
           </label>
+          {mailEnabled() ? (
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="send" value="on" checked />
+              Email it
+            </label>
+          ) : null}
           <button type="submit" class="btn-primary">
             Create invite link
           </button>
@@ -372,6 +388,59 @@ function InvitesPage({
         )}
       </>
     </AdminLayout>
+  );
+}
+
+function EmailSection() {
+  const enabled = mailEnabled();
+  const log = recentMail(20);
+  const rows: [string, string][] = [
+    ["Status", enabled ? "on" : "off (set SMTP_HOST, SMTP_PASSWORD and MAIL_FROM)"],
+    [
+      "SMTP",
+      `${mailConfig.host || "(not set)"}:${mailConfig.port} ${mailConfig.secure ? "TLS" : "STARTTLS"}`,
+    ],
+    ["From", mailConfig.from || "(not set)"],
+    ["Sent in the last 24 h", `${sentToday()} of ${mailConfig.dailyLimit} (MAIL_DAILY_LIMIT)`],
+  ];
+  return (
+    <>
+      <h2 class="mt-6 mb-2 text-lg">Email</h2>
+      <table class={tableClass}>
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr>
+              <td safe>{k}</td>
+              <td safe>{v}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {enabled ? (
+        <form method="post" action={`${WEBROOT}/admin/settings/test-email`} class="mt-3">
+          <button type="submit" class={smallBtn}>
+            Send me a test email
+          </button>
+        </form>
+      ) : null}
+      {log.length > 0 ? (
+        <>
+          <h3 class="mt-4 mb-2">Recent emails</h3>
+          <table class={tableClass}>
+            <tbody>
+              {log.map((m) => (
+                <tr>
+                  <td safe>{fmtTime(m.at)}</td>
+                  <td safe>{m.kind}</td>
+                  <td safe>{m.to_addr}</td>
+                  <td safe>{m.ok ? "sent" : `failed: ${m.error ?? ""}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -521,6 +590,17 @@ export const admin = new Elysia({ prefix: "/admin" })
                   />
                 );
               }
+              case "reset-email": {
+                const r = await sendResetEmail(target, email);
+                audit(actorId, "user.reset_email", email, r.ok ? "sent" : r.reason);
+                return redirect(
+                  back(
+                    "/users",
+                    r.ok ? { msg: `Reset link sent to ${email}.` } : { err: r.reason },
+                  ),
+                  303,
+                );
+              }
               case "delete":
                 if (target === actorId)
                   throw new AdminActionError("You can't delete your own account.");
@@ -553,7 +633,7 @@ export const admin = new Elysia({ prefix: "/admin" })
       })
       .post(
         "/invites",
-        ({ body, actorId, redirect }) => {
+        async ({ body, actorId, redirect }) => {
           const email = body.email?.trim() || null;
           if (email && !email.includes("@")) {
             return redirect(back("/invites", { err: "Enter a valid email address." }), 303);
@@ -564,9 +644,21 @@ export const admin = new Elysia({ prefix: "/admin" })
             ttlHours: INVITE_TTL_HOURS,
           });
           audit(actorId, "invite.create", email ?? "(open)");
+          if (email && body.send === "on" && mailEnabled()) {
+            const r = await sendInviteEmail(email, token);
+            audit(actorId, "invite.email", email, r.ok ? "sent" : r.reason);
+            return r.ok ? (
+              <InvitesPage msg={`Invite emailed to ${email}.`} link={token} />
+            ) : (
+              <InvitesPage
+                err={`Invite created, but ${r.reason} Copy the link instead.`}
+                link={token}
+              />
+            );
+          }
           return <InvitesPage msg="Invite created." link={token} />;
         },
-        { body: t.Object({ email: t.Optional(t.String()) }) },
+        { body: t.Object({ email: t.Optional(t.String()), send: t.Optional(t.String()) }) },
       )
       .post(
         "/invites/:id/revoke",
@@ -684,56 +776,84 @@ export const admin = new Elysia({ prefix: "/admin" })
         { params: idParam },
       )
       // ---------------------------------------------------------------- settings
-      .get("/settings", () => {
-        const rows: [string, string, string][] = [
-          [
-            "ACCOUNT_REGISTRATION",
-            String(ACCOUNT_REGISTRATION),
-            "Open sign-up. Keep false: invite people instead.",
-          ],
-          ["ALLOW_UNAUTHENTICATED", String(ALLOW_UNAUTHENTICATED), "Use without an account."],
-          [
-            "AUTO_DELETE_EVERY_N_HOURS",
-            String(AUTO_DELETE_EVERY_N_HOURS),
-            "Delete jobs older than N hours (0 = off).",
-          ],
-          [
-            "MAX_CONVERT_PROCESS",
-            String(MAX_CONVERT_PROCESS || "unlimited"),
-            "Conversions running at once.",
-          ],
-          ["HIDE_HISTORY", String(HIDE_HISTORY), "Hide the History page."],
-          ["HTTP_ALLOWED", String(HTTP_ALLOWED), "Allow cookies over plain HTTP (LAN)."],
-          ["BRANDING", BRANDING, "Name in the header."],
-          ["LANGUAGE", LANGUAGE, "Date format locale."],
-          ["TZ", TIMEZONE ?? "UTC", "Time zone."],
-          ["PUBLIC_URL", process.env.PUBLIC_URL ?? "(not set)", "Used in invite and email links."],
-          ["ADMIN_EMAILS", process.env.ADMIN_EMAILS ?? "(not set)", "Always admins."],
-        ];
-        return (
-          <AdminLayout active="/settings" title="Settings">
-            <>
-              <p class="mb-4 text-sm text-neutral-400">
-                These come from the container environment. Change them in the Portainer stack, then
-                redeploy. Secrets (JWT_SECRET, SMTP password) are never shown.
-              </p>
-              <table class={tableClass}>
-                <tbody>
-                  {rows.map(([name, value, help]) => (
-                    <tr>
-                      <td class="font-mono text-xs" safe>
-                        {name}
-                      </td>
-                      <td safe>{value}</td>
-                      <td class="text-neutral-400" safe>
-                        {help}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          </AdminLayout>
+      .get(
+        "/settings",
+        ({ query }) => {
+          const rows: [string, string, string][] = [
+            [
+              "ACCOUNT_REGISTRATION",
+              String(ACCOUNT_REGISTRATION),
+              "Open sign-up. Keep false: invite people instead.",
+            ],
+            ["ALLOW_UNAUTHENTICATED", String(ALLOW_UNAUTHENTICATED), "Use without an account."],
+            [
+              "AUTO_DELETE_EVERY_N_HOURS",
+              String(AUTO_DELETE_EVERY_N_HOURS),
+              "Delete jobs older than N hours (0 = off).",
+            ],
+            [
+              "MAX_CONVERT_PROCESS",
+              String(MAX_CONVERT_PROCESS || "unlimited"),
+              "Conversions running at once.",
+            ],
+            ["HIDE_HISTORY", String(HIDE_HISTORY), "Hide the History page."],
+            ["HTTP_ALLOWED", String(HTTP_ALLOWED), "Allow cookies over plain HTTP (LAN)."],
+            ["BRANDING", BRANDING, "Name in the header."],
+            ["LANGUAGE", LANGUAGE, "Date format locale."],
+            ["TZ", TIMEZONE ?? "UTC", "Time zone."],
+            [
+              "PUBLIC_URL",
+              process.env.PUBLIC_URL ?? "(not set)",
+              "Used in invite and email links.",
+            ],
+            [
+              "NOTIFY_MIN_SECONDS",
+              process.env.NOTIFY_MIN_SECONDS ?? "60",
+              "Conversions shorter than this send no ready email.",
+            ],
+            ["ADMIN_EMAILS", process.env.ADMIN_EMAILS ?? "(not set)", "Always admins."],
+          ];
+          return (
+            <AdminLayout active="/settings" title="Settings" msg={query.msg} err={query.err}>
+              <>
+                <p class="mb-4 text-sm text-neutral-400">
+                  These come from the container environment. Change them in the Portainer stack,
+                  then redeploy. Secrets (JWT_SECRET, SMTP password) are never shown.
+                </p>
+                <table class={tableClass}>
+                  <tbody>
+                    {rows.map(([name, value, help]) => (
+                      <tr>
+                        <td class="font-mono text-xs" safe>
+                          {name}
+                        </td>
+                        <td safe>{value}</td>
+                        <td class="text-neutral-400" safe>
+                          {help}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <EmailSection />
+              </>
+            </AdminLayout>
+          );
+        },
+        { query: queryMsg },
+      )
+      .post("/settings/test-email", async ({ actorId, redirect }) => {
+        const to = emailOf(actorId) ?? "";
+        const r = await sendMail(
+          "test",
+          to,
+          "ConvertX test email",
+          "This is a test email from the ConvertX admin page. Email works.\n",
+        );
+        audit(actorId, "mail.test", to, r.ok ? "sent" : r.reason);
+        return redirect(
+          back("/settings", r.ok ? { msg: `Test email sent to ${to}.` } : { err: r.reason }),
+          303,
         );
       })
       // ---------------------------------------------------------------- audit

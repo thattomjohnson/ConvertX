@@ -5,7 +5,7 @@
 # Secrets (JWT_SECRET, later SMTP_PASSWORD) live in the Portainer env UI, never here.
 services:
   convertx:
-    image: ghcr.io/thattomjohnson/convertx-gusgato:0.20.0-g2
+    image: ghcr.io/thattomjohnson/convertx-gusgato:0.20.0-g3
     container_name: convertx
     restart: unless-stopped
     ports:
@@ -19,6 +19,13 @@ services:
       - AUTO_DELETE_EVERY_N_HOURS=24
       - TZ=America/New_York
       - PUBLIC_URL=https://convert.gusgato.com
+      - SMTP_HOST=smtp.resend.com
+      - SMTP_PORT=465
+      - SMTP_SECURE=true
+      - SMTP_USER=resend
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - MAIL_FROM=ConvertX <convert@gusgato.com>
+      - MAIL_DAILY_LIMIT=20
     volumes:
       - /Users/barad-dur/docker/convertx/data:/app/data
 
