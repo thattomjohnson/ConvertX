@@ -1,0 +1,31 @@
+# convertx-gusgato on barad-dûr. Portainer Git stack: this repo, ref refs/heads/deploy,
+# compose path deploy/compose.yaml, polling 5m, fine-grained read-only token (Tom enters it).
+# Built locally (pull_policy: build). Every change bumps the image tag so the previous build stays as rollback.
+# Secrets (JWT_SECRET, later SMTP_PASSWORD) live in the Portainer env UI, never here.
+services:
+  convertx:
+    build:
+      context: ..
+      dockerfile: Dockerfile.gusgato
+    pull_policy: build
+    image: convertx-gusgato:0.20.0-g1
+    container_name: convertx
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - JWT_SECRET=${JWT_SECRET}
+      - PUID=1000
+      - PGID=1000
+      - HTTP_ALLOWED=true
+      - ACCOUNT_REGISTRATION=false
+      - AUTO_DELETE_EVERY_N_HOURS=24
+      - TZ=America/New_York
+    volumes:
+      - /Users/barad-dur/docker/convertx/data:/app/data
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.200.26.0/24

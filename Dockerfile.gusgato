@@ -1,0 +1,19 @@
+# convertx-gusgato: Tom's ConvertX fork (admin dashboard + email).
+# Builds only the Bun binary and lays it over the official image, so upstream's
+# converter layers (ffmpeg, Calibre, LibreOffice, ...) are reused, never rebuilt.
+# On an upstream merge: bump BUN_TAG to match upstream's Dockerfile and UPSTREAM_TAG to the merged release.
+ARG BUN_TAG=1.4.4-slim
+ARG UPSTREAM_TAG=v0.20.0
+
+FROM oven/bun:${BUN_TAG} AS build
+WORKDIR /app
+COPY package.json bun.lock /app/
+RUN bun install --frozen-lockfile
+COPY . .
+RUN bun run build:bin
+
+FROM ghcr.io/c4illin/convertx:${UPSTREAM_TAG}
+LABEL org.opencontainers.image.source="https://github.com/thattomjohnson/convertx-gusgato"
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
+COPY --from=build /app/public/ /app/public/
+COPY --from=build /app/dist/convertx /app/convertx
